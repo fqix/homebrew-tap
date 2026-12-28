@@ -1,0 +1,84 @@
+name: cask
+
+# Tests the cask, and keeps it at the latest release of fqix/theseus: when started by
+# hand (right after a release) or by the schedule, it updates the cask, installs it, and
+# pushes the change only if that worked. Needs no token for the other repository.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "41 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cask-${{ github.ref }}
+
+jobs:
+  # runs the downloaded app, so it must not be able to push
+  test:
+    if: github.repository == 'fqix/homebrew-tap'
+    runs-on: macos-latest
+    timeout-minutes: 20
+    outputs:
+      version: ${{ steps.update.outputs.version }}
+    env:
+      HOMEBREW_NO_INSTALL_CLEANUP: 1
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name != 'pull_request' && github.ref || '' }} # not the commit a queued run was started for
+          persist-credentials: false
+      - name: update to the latest release
+        id: update
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: |
+          scripts/update.sh
+          git diff --exit-code || sed -nE 's/^  version "(.*)"/version=\1/p' Casks/theseus.rb >> "$GITHUB_OUTPUT"
+      - name: test
+        if: github.event_name != 'schedule' || steps.update.outputs.version != ''
+        run: |
+          brew update --quiet
+          mkdir -p "$(brew --repository)/Library/Taps/fqix"
+          ln -s "$GITHUB_WORKSPACE" "$(brew --repository)/Library/Taps/fqix/homebrew-tap"
+          brew trust --cask fqix/tap/theseus
+          brew style Casks/theseus.rb
+          brew audit --cask --online fqix/tap/theseus
+          brew fetch --cask --arch=intel fqix/tap/theseus # the other architecture's checksum
+          brew install --cask fqix/tap/theseus
+          app=/Applications/Theseus.app
+          codesign --verify --strict "$app"
+          if xattr -r "$app" | grep com.apple.quarantine; then
+            echo "::error::Theseus.app is still quarantined"
+            exit 1
+          fi
+          [ "$(defaults read "$app/Contents/Info" CFBundleShortVersionString)" = "$(brew list --cask --versions theseus | awk '{print $2}')" ]
+          # Gatekeeper would keep it from starting
+          open "$app"
+          sleep 10
+          pgrep -x theseus
+          brew uninstall --cask theseus
+          [ ! -e "$app" ]
+
+  push:
+    needs: test
+    if: needs.test.outputs.version != ''
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.test.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref }}
+      - name: push the new version
+        run: |
+          scripts/update.sh "$VERSION"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore: update theseus to $VERSION" Casks/theseus.rb
+          git push
