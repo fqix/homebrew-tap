@@ -1,9 +1,9 @@
 cask "theseus" do
   arch arm: "arm64", intel: "amd64"
 
-  version "0.12.2"
-  sha256 arm:   "52978d96cd16262a78f284aa2dc156f8cc15a7c5099c5ed2727a7af527c1a57d",
-         intel: "7137afd3d46e83245121c41a197377e0907f32937e90bab8f44f222c080ea2c5"
+  version "0.12.3"
+  sha256 arm:   "db0259c8ddd60328421f88f0123f0dda81f22c517cde5244bd0d20b36f3e3794",
+         intel: "e848ffb7d155a68137785c711d920426ff6c6329ec9debf97416d07e1cf431fb"
 
   url "https://github.com/fqix/theseus/releases/download/v#{version}/theseus-#{version}-macos-#{arch}.dmg"
   name "Theseus"
